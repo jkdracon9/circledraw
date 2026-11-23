@@ -136,7 +136,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 @media (max-width: 900px) {
   .colors { gap: 7px; }
 }
-@media (max-width: 680px) {
+@media (max-width: 720px) {
   .bar .btn span { display: none; }
   .bar .btn { min-width: 44px; height: 44px; padding: 0 6px; }
   .swatch { width: 34px; height: 34px; }
@@ -168,9 +168,13 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     <div class="group" role="group" aria-label="하는 일">
       <button class="btn mode" type="button" data-mode="draw" aria-pressed="true" aria-label="원 그리기">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="13" r="7.5"/><path d="M19 2v6M16 5h6"/></svg>
-        <span>그리기</span>
+        <span>원</span>
       </button>
-      <button class="btn mode" type="button" data-mode="select" aria-pressed="false" aria-label="원 선택해서 옮기기">
+      <button class="btn mode" type="button" data-mode="line" aria-pressed="false" aria-label="선 긋기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 20L20 4"/><circle cx="4" cy="20" r="1.6" fill="currentColor"/><circle cx="20" cy="4" r="1.6" fill="currentColor"/></svg>
+        <span>선</span>
+      </button>
+      <button class="btn mode" type="button" data-mode="select" aria-pressed="false" aria-label="원이나 선을 골라서 옮기기">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>
         <span>선택</span>
       </button>
@@ -215,7 +219,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 
 <div class="overlay" id="askClear" hidden>
   <div class="panel">
-    <p>그린 원을 모두 지울까요?</p>
+    <p>그린 원과 선을 모두 지울까요?</p>
     <div class="row">
       <button class="btn yes" id="clearYes" type="button">네, 지울래요</button>
       <button class="btn" id="clearNo" type="button">아니요</button>
@@ -247,16 +251,16 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
   const cv = document.getElementById("cv");
   const ctx = cv.getContext("2d");
   const stage = document.getElementById("stage");
-  const circles = [];
+  const shapes = [];      // 그린 원과 선(그린 순서대로)
   let color = COLORS[0];
   let lineW = 4;
-  let active = null;      // 지금 커지고 있는 원
+  let active = null;      // 지금 그리고 있는 원이나 선
   let activeId = null;    // 한 번에 하나의 손가락/마우스만
   let last = 0;
-  let mode = "draw";      // draw 그리기 · select 선택(옮기기) · fill 색칠
-  let selected = null;    // 선택 모드에서 고른 원
-  let drag = null;        // 옮기는 중인 원과 잡은 위치
-  const history = [];     // 되돌리기용: 바꾸기 전 원 목록
+  let mode = "draw";      // draw 원 · line 선 · select 선택(옮기기) · fill 색칠
+  let selected = null;    // 선택 모드에서 고른 원이나 선
+  let drag = null;        // 옮기는 중인 모양과 처음 잡은 위치
+  const history = [];     // 되돌리기용: 바꾸기 전 모양 목록
   const show = { center: false, radius: false, diameter: false, grid: true };
 
   // 색깔 버튼
@@ -305,11 +309,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     }
   }
 
-  // 길이를 모눈 칸 수로: 소수 첫째 자리까지, .0은 빼기
-  function cells(px) {
-    const v = Math.round(px / CELL * 10) / 10;
-    return (v % 1 === 0 ? v.toFixed(0) : v.toFixed(1)) + "칸";
-  }
+  // 길이를 모눈 칸 수로(3학년용이라 자연수만)
+  function cells(px) { return Math.round(px / CELL) + "칸"; }
 
   function label(text, x, y, col) {
     ctx.font = '16px "Jua", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
@@ -335,32 +336,46 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     ctx.fillRect(0, 0, w, h);
     if (show.grid) grid(w, h);
 
-    for (const c of circles) {
+    ctx.lineCap = "round";
+    for (const s of shapes) {
       ctx.beginPath();
-      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
-      if (c.fill) {                          // 모눈과 선이 비치도록 연하게 칠하기
-        ctx.globalAlpha = 0.35;
-        ctx.fillStyle = c.fill;
-        ctx.fill();
-        ctx.globalAlpha = 1;
+      if (s.kind === "line") {
+        ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2);
+      } else {
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        if (s.fill) {                        // 모눈과 선이 비치도록 연하게 칠하기
+          ctx.globalAlpha = 0.35;
+          ctx.fillStyle = s.fill;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
       }
-      ctx.strokeStyle = c.color;
-      ctx.lineWidth = c.w;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.w;
       ctx.stroke();
     }
 
-    if (selected && !forPhoto) {             // 고른 원 둘레에 파란 점선
+    if (selected && !forPhoto) {             // 고른 모양을 파랗게 표시
       ctx.strokeStyle = "#2f7ad6";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
       ctx.beginPath();
-      ctx.arc(selected.x, selected.y, selected.r + selected.w / 2 + 6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (selected.kind === "line") {
+        ctx.globalAlpha = 0.3;
+        ctx.lineWidth = selected.w + 12;
+        ctx.moveTo(selected.x1, selected.y1); ctx.lineTo(selected.x2, selected.y2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.arc(selected.x, selected.y, selected.r + selected.w / 2 + 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
 
     const labels = [];
-    for (const c of circles) {
+    for (const c of shapes) {
+      if (c.kind === "line") continue;       // 선은 꾸미기용이라 길이를 보여주지 않기
       ctx.strokeStyle = GUIDE;
       ctx.lineWidth = 2;
       ctx.lineCap = "round";
@@ -408,15 +423,30 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
   // 가장 가까운 격자점으로 맞추기
   function snap(v) { return Math.round(v / CELL) * CELL; }
 
-  function snapshot() { return circles.map(c => ({ ...c })); }
+  function snapshot() { return shapes.map(s => ({ ...s })); }
   function remember() { history.push(snapshot()); }
 
-  // 누른 곳을 품은 원 중 가장 작은 원(겹쳐 있으면 안쪽 원이 먼저)
-  function pick(p, edge) {
+  // 점 p에서 선분까지의 거리
+  function segDist(p, s) {
+    const vx = s.x2 - s.x1, vy = s.y2 - s.y1;
+    const t = Math.max(0, Math.min(1, ((p.x - s.x1) * vx + (p.y - s.y1) * vy) / (vx * vx + vy * vy)));
+    return Math.hypot(p.x - (s.x1 + vx * t), p.y - (s.y1 + vy * t));
+  }
+
+  // 누른 곳의 모양 고르기: 선 가까이면 선(나중에 그린 것 먼저),
+  // 아니면 누른 곳을 품은 원 중 가장 작은 원(겹쳐 있으면 안쪽 원이 먼저)
+  function pick(p, withLines) {
+    if (withLines) {
+      for (let i = shapes.length - 1; i >= 0; i--) {
+        const s = shapes[i];
+        if (s.kind === "line" && segDist(p, s) <= Math.max(12, s.w)) return s;
+      }
+    }
     let best = null;
-    for (const c of circles) {
+    for (const c of shapes) {
+      if (c.kind === "line") continue;
       const d = Math.hypot(p.x - c.x, p.y - c.y);
-      if (d <= c.r + (edge ? Math.max(10, c.w) : 0) && (!best || c.r < best.r)) best = c;
+      if (d <= c.r + (withLines ? Math.max(10, c.w) : 0) && (!best || c.r < best.r)) best = c;
     }
     return best;
   }
@@ -430,7 +460,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     const p = pos(e);
     if (mode === "select") {
       selected = pick(p, true);
-      if (selected) drag = { c: selected, dx: p.x - selected.x, dy: p.y - selected.y, before: snapshot(), moved: false };
+      if (selected) drag = { s: selected, p0: p, orig: { ...selected }, before: snapshot(), moved: false };
       draw();
       return;
     }
@@ -444,26 +474,56 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
       return;
     }
     remember();
-    active = { x: snap(p.x), y: snap(p.y), r: START_R, color, w: lineW, fill: null };
-    circles.push(active);
+    if (mode === "line") {                       // 선: 양 끝을 격자점에 맞춰 긋기
+      const x = snap(p.x), y = snap(p.y);
+      active = { kind: "line", x1: x, y1: y, x2: x, y2: y, color, w: lineW };
+      shapes.push(active);
+      draw();
+      return;
+    }
+    active = { kind: "circle", x: snap(p.x), y: snap(p.y), r: START_R, color, w: lineW, fill: null };
+    shapes.push(active);
     last = performance.now();
     draw();
     requestAnimationFrame(tick);
   });
 
+  // 옮긴 거리를 칸 단위로 맞추고, 도화지 밖으로 나가지 않게 줄이기
+  function clampMove(d, lo, hi, max) { return Math.min(Math.max(d, -lo), max - hi); }
+
   cv.addEventListener("pointermove", e => {
-    if (e.pointerId !== activeId || !drag) return;
-    const dpr = window.devicePixelRatio || 1;
+    if (e.pointerId !== activeId) return;
     const p = pos(e);
+    if (active && active.kind === "line") {
+      active.x2 = snap(p.x); active.y2 = snap(p.y);
+      draw();
+      return;
+    }
+    if (!drag) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = cv.width / dpr, H = cv.height / dpr;
+    const o = drag.orig, s = drag.s;
+    let dx = snap(p.x - drag.p0.x), dy = snap(p.y - drag.p0.y);
+    if (!dx && !dy && !drag.moved) return;
     if (!drag.moved) { history.push(drag.before); drag.moved = true; }
-    // 중심은 격자점에 맞추고, 도화지 밖으로 나가지 않게
-    drag.c.x = Math.min(Math.max(snap(p.x - drag.dx), 0), cv.width / dpr);
-    drag.c.y = Math.min(Math.max(snap(p.y - drag.dy), 0), cv.height / dpr);
+    if (s.kind === "line") {
+      dx = clampMove(dx, Math.min(o.x1, o.x2), Math.max(o.x1, o.x2), W);
+      dy = clampMove(dy, Math.min(o.y1, o.y2), Math.max(o.y1, o.y2), H);
+      s.x1 = o.x1 + dx; s.x2 = o.x2 + dx; s.y1 = o.y1 + dy; s.y2 = o.y2 + dy;
+    } else {                                     // 원은 중심이 도화지 안에 있게
+      s.x = o.x + clampMove(dx, o.x, o.x, W);
+      s.y = o.y + clampMove(dy, o.y, o.y, H);
+    }
     draw();
   });
 
   function stop(e) {
     if (e.pointerId !== activeId) return;
+    if (active && active.kind === "circle") {    // 손을 떼면 가장 가까운 자연수 칸으로
+      active.r = Math.max(1, Math.round(active.r / CELL)) * CELL;
+    } else if (active && active.x1 === active.x2 && active.y1 === active.y2) {
+      shapes.pop(); history.pop();               // 점처럼 짧은 선은 남기지 않기
+    }
     active = null;
     activeId = null;
     drag = null;
@@ -483,7 +543,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     };
   });
 
-  // 하는 일 고르기: 그리기 · 선택 · 색칠
+  // 하는 일 고르기: 원 · 선 · 선택 · 색칠
   const modes = document.querySelectorAll(".mode");
   modes.forEach(b => b.addEventListener("click", () => {
     mode = b.dataset.mode;
@@ -494,12 +554,12 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
   }));
   cv.style.cursor = "crosshair";
 
-  // 되돌리기: 바로 전에 한 일(그리기 · 옮기기 · 색칠 · 모두 지우기) 하나 되돌리기
+  // 되돌리기: 바로 전에 한 일(원 · 선 · 옮기기 · 색칠 · 모두 지우기) 하나 되돌리기
   const undoBtn = document.getElementById("undoBtn");
   function syncUndo() { undoBtn.disabled = history.length === 0 || activeId !== null; }
   undoBtn.onclick = () => {
     if (activeId !== null || history.length === 0) return;
-    circles.splice(0, circles.length, ...history.pop());
+    shapes.splice(0, shapes.length, ...history.pop());
     selected = null;
     draw();
   };
@@ -509,8 +569,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
   document.getElementById("clearBtn").onclick = () => { ask.hidden = false; };
   document.getElementById("clearNo").onclick = () => { ask.hidden = true; };
   document.getElementById("clearYes").onclick = () => {
-    if (circles.length) remember();
-    circles.length = 0; active = null; activeId = null; drag = null; selected = null;
+    if (shapes.length) remember();
+    shapes.length = 0; active = null; activeId = null; drag = null; selected = null;
     draw(); ask.hidden = true;
   };
 
