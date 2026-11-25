@@ -111,6 +111,19 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
   border-radius: 12px; border: 2px solid var(--btn-line); background: var(--btn);
   cursor: pointer;
 }
+.del {
+  position: absolute; z-index: 2;
+  display: flex; align-items: center; gap: 4px;
+  height: 40px; padding: 0 12px 0 10px;
+  border: none; border-radius: 20px;
+  background: var(--danger); color: #fff;
+  font: inherit; font-size: 15px;
+  box-shadow: 0 2px 6px rgba(20, 30, 40, .25);
+  cursor: pointer;
+}
+.del svg { width: 20px; height: 20px; }
+.del:active { transform: translateY(1px); }
+.del:focus-visible { outline: 3px solid var(--photo); outline-offset: 3px; }
 .lang:focus-visible { outline: 3px solid var(--photo); outline-offset: 3px; }
 
 .overlay {
@@ -228,7 +241,11 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     </div>
   </div>
 </div>
-<div class="stage" id="stage"><canvas id="cv"></canvas><div class="credit">Copyright © 2026 jkdracon9. All rights reserved.</div></div>
+<div class="stage" id="stage"><canvas id="cv"></canvas>
+  <button class="del" id="delBtn" type="button" aria-label="고른 원이나 선 지우기" data-ta="delA" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+    <span data-t="del">지우기</span>
+  </button><div class="credit">Copyright © 2026 jkdracon9. All rights reserved.</div></div>
 
 <div class="overlay" id="askClear" hidden>
   <div class="panel">
@@ -268,7 +285,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
       selectA: "원이나 선을 골라서 옮기기", select: "선택", fillA: "원 안 색칠하기", fill: "색칠",
       viewA: "보기", centerA: "중심 보기", center: "중심", radiusA: "반지름 보기", radius: "반지름",
       diameterA: "지름 보기", diameter: "지름", gridA: "모눈 보기", grid: "모눈",
-      undo: "되돌리기", clear: "모두 지우기",
+      undo: "되돌리기", clear: "모두 지우기", del: "지우기", delA: "고른 원이나 선 지우기",
       askClear: "그린 원과 선을 모두 지울까요?", yes: "네, 지울래요", no: "아니요",
       shotTitle: "찰칵! 사진이 만들어졌어요", shotAlt: "내가 그린 동그라미 그림",
       hintSave: "‘저장하기’를 누르세요", save: "저장하기", close: "닫기",
@@ -288,7 +305,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
       selectA: "Pick a circle or line to move", select: "Select", fillA: "Color inside a circle", fill: "Fill",
       viewA: "Show", centerA: "Show center", center: "Center", radiusA: "Show radius", radius: "Radius",
       diameterA: "Show diameter", diameter: "Diameter", gridA: "Show grid", grid: "Grid",
-      undo: "Undo", clear: "Clear all",
+      undo: "Undo", clear: "Clear all", del: "Delete", delA: "Delete the selected circle or line",
       askClear: "Erase all circles and lines?", yes: "Yes, erase", no: "No",
       shotTitle: "Click! Your picture is ready", shotAlt: "My circle drawing",
       hintSave: "Press “Save”", save: "Save", close: "Close",
@@ -308,7 +325,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
       selectA: "Выбрать круг или линию и передвинуть", select: "Выбрать", fillA: "Закрасить круг", fill: "Закрасить",
       viewA: "Показать", centerA: "Показать центр", center: "Центр", radiusA: "Показать радиус", radius: "Радиус",
       diameterA: "Показать диаметр", diameter: "Диаметр", gridA: "Показать сетку", grid: "Сетка",
-      undo: "Отменить", clear: "Стереть всё",
+      undo: "Отменить", clear: "Стереть всё", del: "Удалить", delA: "Удалить выбранный круг или линию",
       askClear: "Стереть все круги и линии?", yes: "Да, стереть", no: "Нет",
       shotTitle: "Щёлк! Фото готово", shotAlt: "Мой рисунок с кругами",
       hintSave: "Нажми «Сохранить»", save: "Сохранить", close: "Закрыть",
@@ -495,6 +512,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
       }
     }
     for (const l of labels) label(l[0], l[1], l[2], l[3]);
+    placeDel();
     syncUndo();
   }
 
@@ -633,6 +651,34 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
       b.setAttribute("aria-pressed", String(show[key]));
       draw();
     };
+  });
+
+  // 고른 모양 지우기: 모양의 오른쪽 위에 버튼을 띄우고(옮기는 동안은 숨김), 누르면 그 모양만 지우기
+  const delBtn = document.getElementById("delBtn");
+  function placeDel() {
+    if (mode !== "select" || !selected || (drag && drag.moved)) { delBtn.hidden = true; return; }
+    const s = selected;
+    const right = s.kind === "line" ? Math.max(s.x1, s.x2) : s.x + s.r * 0.72;
+    const top = s.kind === "line" ? Math.min(s.y1, s.y2) : s.y - s.r * 0.72;
+    delBtn.hidden = false;
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const bw = delBtn.offsetWidth, bh = delBtn.offsetHeight;
+    delBtn.style.left = Math.min(Math.max(right + 6, 4), W - bw - 4) + "px";
+    delBtn.style.top = Math.min(Math.max(top - bh - 6, 4), H - bh - 4) + "px";
+  }
+  function deleteSelected() {
+    if (!selected || activeId !== null) return;
+    remember();
+    shapes.splice(shapes.indexOf(selected), 1);
+    selected = null;
+    draw();
+  }
+  delBtn.addEventListener("click", deleteSelected);
+  window.addEventListener("keydown", e => {
+    if ((e.key === "Delete" || e.key === "Backspace") && selected && ask.hidden && shot.hidden) {
+      e.preventDefault();
+      deleteSelected();
+    }
   });
 
   // 하는 일 고르기: 원 · 선 · 선택 · 색칠
